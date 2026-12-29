@@ -139,12 +139,12 @@
   }
 
   /* ---------- score a take against a pattern ----------
-     pattern: {cycle: beats, hits: [beat offsets], notes?: [midi]}.
+     pattern: {cycle: beats, hits: [beat offsets], notes?: [midi, or null where the pitch is not judged], soft?: [indexes of hammered or pulled notes, which are not counted as missed when unheard]}.
      Live: start = when slot 0 was due. Uploaded: start = null and the grid is fitted to the playing. */
   function scoreTake({ x, sr, bpm, pattern, cycles, start = null, latency = null, checkNotes = true, ring = false, tune = 0 }) {
     const { cycle, hits } = pattern, notes = checkNotes ? pattern.notes : null, on = onsets(x, sr).filter(o => start == null || o.t > start - .12);
     if (on.length < 4) return { ok: false, why: on.length ? 'Only ' + on.length + ' notes were heard. Check the input level and play the whole pattern.' : 'No notes were heard. Check the input and its level.' };
-    const slotBeat = k => Math.floor(k / hits.length) * cycle + hits[k % hits.length];
+    const softs = new Set(pattern.soft || []), slotBeat = k => Math.floor(k / hits.length) * cycle + hits[k % hits.length];
     let beat = 60 / bpm, origin = start, total = cycles ? cycles * hits.length : 0, fitted = null;
     const grid = (b, o, n) => { let s = 0; const sig = .022; let j = 0; for (let k = 0; k < n; k++) { const t = o + slotBeat(k) * b; while (j < on.length - 1 && Math.abs(on[j + 1].t - t) <= Math.abs(on[j].t - t)) j++; const d = (on[j].t - t) / sig; s += Math.exp(-d * d / 2); } return s / n; };
     const minGap = Math.min(...hits.map((h, i) => (i + 1 < hits.length ? hits[i + 1] : cycle + hits[0]) - h).filter(v => v > 0));
@@ -188,8 +188,8 @@
     if (!known) center = median(hit.map(s => s.dev)); hit.forEach(s => s.dev -= center);
     slots.forEach(s => s.at = origin + center / 1000 + slotBeat(s.k) * beat); const devs = hit.map(s => s.dev), extras = on.filter((o, i) => !used.has(i) && o.t > origin - .05 && o.t < origin + slotBeat(total - 1) * beat + .05).length;
     const rms = Math.sqrt(mean(devs.map(d => d * d))), judged = hit.filter(s => s.right != null), noteAcc = judged.length >= hit.length * .4 ? judged.filter(s => s.right).length / judged.length : null;
-    const hitRate = hit.length / total, timing = clamp(1 - (rms - 10) / 55, 0, 1), clean = clamp(1 - extras / total * .8, .5, 1);
-    const per = hits.map((_, i) => { const a = slots.filter(s => s.i === i), h = a.filter(s => s.dev != null), j = h.filter(s => s.right != null); return { mean: mean(h.map(s => s.dev)), abs: mean(h.map(s => Math.abs(s.dev))), miss: a.length - h.length, wrong: j.filter(s => !s.right).length, n: a.length }; });
+    const quiet = slots.filter(s => s.dev == null && softs.has(s.i)); quiet.forEach(s => s.soft = true); const hitRate = hit.length / Math.max(1, total - quiet.length), timing = clamp(1 - (rms - 10) / 55, 0, 1), clean = clamp(1 - extras / total * .8, .5, 1);
+    const per = hits.map((_, i) => { const a = slots.filter(s => s.i === i && !s.soft), h = a.filter(s => s.dev != null), j = h.filter(s => s.right != null); return { mean: mean(h.map(s => s.dev)), abs: mean(h.map(s => Math.abs(s.dev))), miss: a.length - h.length, wrong: j.filter(s => !s.right).length, n: a.length }; });
     const cents = judged.filter(s => s.right).map(s => s.cents);
     return {
       ok: true, score: Math.round(100 * hitRate * clean * (noteAcc == null ? timing : .6 * timing + .4 * noteAcc)),

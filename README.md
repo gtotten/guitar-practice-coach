@@ -1,6 +1,6 @@
 # Guitar practice coach
 
-A guitar practice app that runs in your browser. It builds a daily routine, listens to you play, scores your timing and pitch, and adjusts the tempos and drills to how you are doing. It also has a tuner, a metronome and backing tracks, and it can turn a recording into chords and a first draft of tab.
+A guitar practice app that runs in your browser. It builds a daily routine, listens to you play, scores your timing and pitch, and adjusts the tempos and drills to how you are doing. It also has a tuner, a metronome and backing tracks, and it can turn a recording into chords and a first draft of tab. Every exercise has a plain-language explanation, and you can add your own Guitar Pro, PDF or text tabs and practise them a few bars at a time.
 
 ![Today's practice screen, with the daily routine and a fretboard diagram](docs/screenshot.png)
 
@@ -82,12 +82,13 @@ The app was first made as a Claude artifact. It checks for Claude's features and
 | --- | --- | --- |
 | Routine, scoring, tempo changes, tuner, metronome, backing tracks | Yes | Yes |
 | Chords and tab from a recording | Yes | Yes |
-| Written coach reviews and extra song suggestions from Claude | No | Yes |
+| Technique guides, and practising tabs you add | Yes | Yes |
+| Coach reviews, chat, new drills and song suggestions written by Claude | No | Yes |
 | Practice history | Saved on your computer, or in the browser with plain web files | Saved to your Claude account |
 
 ## Privacy and internet use
 
-Your playing is processed in the browser. Scores, and the song recordings you add, go only to the server you run yourself. Recordings of your takes are not saved. The page downloads its fonts from Google Fonts, and it downloads TensorFlow.js from jsDelivr the first time you write tab, so tab needs an internet connection.
+Your playing is processed in the browser. Scores, and the song recordings you add, go only to the server you run yourself. Recordings of your takes are not saved. The page downloads its fonts from Google Fonts, and it downloads TensorFlow.js from jsDelivr the first time you write tab, so tab needs an internet connection. It also downloads a reader from jsDelivr the first time you add a Guitar Pro file or a PDF. The tab itself is read in your browser and saved only with your progress.
 
 ## Files
 
