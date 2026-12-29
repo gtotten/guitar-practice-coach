@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Guitar practice coach</title>
+<meta name="claude:search" content="A daily guitar practice app. It builds a timed routine, listens through a microphone or audio interface, and scores timing, notes, bends, vibrato and chord changes. It can play the notes along as a cue and replays each take with a click while the tab follows. It raises or lowers tempos and picks drills from the results. It has a tuner, metronome, backing tracks, song picks, and a tool that turns an audio file into chords and tab. Yellow and black, with a drawn fretboard.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#171310);--ink:light-dark(#15120d,#f6f0e4);--soft:light-dark(#5d564a,#b9ad9b);--line:light-dark(#dcd6ca,#3b332b);--panel:light-dark(#f4f1ea,#221c17);--tele:light-dark(#f6cb3c,#e9b92b);--guard:#15120d;--hot:light-dark(#c8251b,#ff6a5c);--wood:light-dark(#e6c48f,#c79a5f);--early:light-dark(#1b63c4,#74b2ff);--late:light-dark(#ad5600,#ffae4d);--h:'Barlow Condensed','Arial Narrow',sans-serif}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip;padding-bottom:84px}
+h1,h2,h3{font-family:var(--h);line-height:1.05;margin:0;font-weight:700}h1{font-size:clamp(34px,6vw,50px)}h2{font-size:28px}h3{font-size:21px}p{margin:0;max-width:68ch}
+button,.btn{font:600 16px/1.2 Barlow,system-ui,sans-serif;min-height:44px;padding:10px 16px;border-radius:8px;border:1.5px solid var(--ink);background:none;color:inherit;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
+button.go{background:light-dark(#15120d,#e9b92b);border-color:light-dark(#15120d,#e9b92b);color:light-dark(#fff,#15120d)}
+button.live{background:var(--hot)!important;border-color:var(--hot)!important;color:light-dark(#fff,#15120d)!important}button:disabled{opacity:.45;cursor:default}
+button.plain.small{font-size:14px;font-weight:500;min-height:36px}button.plain{border:0;padding:10px 6px;text-decoration:underline;text-underline-offset:3px}
+a{color:inherit;text-underline-offset:3px}:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+input,select,textarea{font:16px Barlow,system-ui,sans-serif;color:inherit;background:var(--bg);border:1.5px solid var(--line);border-radius:8px;padding:10px;min-height:44px;max-width:100%}input[type=range]{padding:0;border:0;background:none;accent-color:var(--ink);width:100%}
+.wrap{max-width:1080px;margin:auto;padding-inline:max(16px,4vw)}.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.stackv{display:grid;gap:14px}.soft{color:var(--soft)}.small{font-size:14px}.push{margin-inline-start:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#band{background:var(--tele);color:#15120d;padding-block:22px 26px}#band button{border-color:#15120d}#band .soft{color:#3d3310}#band button.go{background:#15120d;color:#fff;border-color:#15120d}
+#band .top{display:flex;gap:16px;align-items:end;flex-wrap:wrap;margin-bottom:16px}
+.board{display:block;width:100%;height:auto}.board text{font:600 13px Barlow,sans-serif}
+#timer{display:none;position:sticky;top:0;z-index:5;background:var(--guard);color:#fff}#timer.on{display:block}#timer .wrap{display:flex;gap:10px;align-items:center;padding-block:6px}#timer b{font:700 28px var(--h);min-width:64px;font-variant-numeric:tabular-nums}#timer button{border-color:#fff8;padding:8px 12px}#timer span{flex:1}
+main{padding-block:26px 10px}
+</style>
+<div id="timer" role="status"><div class="wrap"><b id="tleft">0:00</b><span id="tname"></span><button data-a="tpause" id="tpause">Pause</button><button data-a="tnext">Next</button><button data-a="tend">End</button></div></div>
+<header id="band"><div class="wrap"><div class="top"><div><h1 id="title">Today's practice</h1><p id="sub" class="soft">Loading your routine</p></div><div id="bandact" class="row push"></div></div><div id="pic"></div></div></header>
+<style>
+.parts{display:grid;gap:0;border-top:2px solid var(--ink)}.part{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:14px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line)}.part>b{font:700 34px/1 var(--h)}.part>b small{font:500 14px Barlow,sans-serif}.part.done>*:not(.act){opacity:.5}.part .act{display:flex;gap:8px}
+@media(max-width:560px){.part{grid-template-columns:48px minmax(0,1fr)}.part .act{grid-column:2}}
+.note{background:var(--panel);border-radius:10px;padding:16px 18px;display:grid;gap:8px}.cols{display:grid;gap:26px}@media(min-width:860px){.cols{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.bar{height:14px;background:var(--panel);border-radius:3px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ink)}.bar i.low{background:var(--hot)}
+.sk{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:4px 12px;align-items:center}.sk .bar{grid-column:1}.sk b{font:700 24px/1 var(--h);text-align:right}
+.big{font:700 clamp(56px,13vw,92px)/.9 var(--h)}
+.scroll{overflow-x:auto}pre,.tab{font:600 14px/1.35 ui-monospace,Menlo,Consolas,monospace}
+.tabs{display:flex;flex-wrap:wrap;gap:12px 14px}.tabbar{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(22px,26px);grid-template-rows:repeat(6,20px);position:relative}.tabbar::before{content:"";position:absolute;inset:9px 0 10px;background:repeating-linear-gradient(var(--line) 0 1px,transparent 1px 20px)}.tabbar i{font:600 14px/20px ui-monospace,Menlo,monospace;text-align:center;position:relative}.tabbar i span{background:var(--bg);padding:0 3px;border-radius:4px}.tabbar i.bad span{background:var(--hot);color:light-dark(#fff,#15120d)}.tabbar i.off span{box-shadow:0 0 0 1.5px var(--hot)}.tabbar i.now span{background:var(--tele);color:#15120d}
+.tempo{display:grid;grid-template-columns:52px minmax(0,1fr) 52px;gap:8px;align-items:center;text-align:center}.tempo b{font:700 46px/1 var(--h)}
+.meter{height:10px;background:var(--panel);border-radius:5px;overflow:hidden}.meter i{display:block;height:100%;width:0;background:var(--ink)}
+.chart{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--line);border-width:1px 0 0 1px}.chart button{border:1px solid var(--line);border-width:0 1px 1px 0;border-radius:0;min-height:56px;padding:4px;font:700 20px/1.1 var(--h);flex-direction:column;gap:0;overflow-wrap:anywhere}.chart button small{font:500 13px Barlow,sans-serif;color:var(--soft)}.chart button.in{background:var(--tele);color:#15120d}.chart button.in small{color:#3d3310}.chart button.at{box-shadow:inset 0 0 0 3px var(--hot)}
+.list>*{display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}.list>*>div:first-child{flex:1 1 220px}
+.days{display:grid;grid-template-columns:repeat(14,minmax(0,1fr));gap:4px}.days i{aspect-ratio:1;background:var(--panel);border-radius:4px;display:block}
+nav{position:fixed;inset:auto 0 0;background:var(--guard);z-index:6;padding-bottom:env(safe-area-inset-bottom,0)}nav div{max-width:620px;margin:auto;display:grid;grid-template-columns:repeat(5,1fr)}nav a{color:#fff;text-align:center;padding:16px 2px;font:600 clamp(15px,4.4vw,19px)/1 var(--h);text-decoration:none;border-top:4px solid transparent}nav a.on{border-color:var(--tele);color:var(--tele)}
+#say{position:fixed;inset:auto 16px 78px;margin:auto;max-width:520px;background:var(--guard);color:#fff;border:1px solid #fff5;border-radius:10px;padding:12px 16px;display:none;z-index:9}#say.on{display:block}
+.needle{height:64px;position:relative;border-bottom:2px solid var(--ink)}.needle::before{content:"";position:absolute;left:50%;top:0;bottom:0;width:2px;background:var(--line)}.needle i{position:absolute;bottom:0;width:4px;height:58px;margin-left:-2px;background:var(--hot);left:50%}
+#replaybox{position:sticky;top:0;z-index:3;background:var(--bg);display:grid;gap:8px;padding-block:10px;border-bottom:1px solid var(--line)}#timer.on~main #replaybox{top:56px}.cue{font:700 32px/1.1 var(--h);min-width:215px}input.tick,#replaybox input[type=checkbox]{width:22px;height:22px;min-height:0;accent-color:var(--ink)}#pic g.now circle{fill:#fff;stroke:#15120d;stroke-width:4}#pic g.now text{fill:#15120d}#rnote{min-height:21px;font-variant-numeric:tabular-nums}.tabbar i.now.bad span,.tabbar i.now.off span{box-shadow:0 0 0 2px var(--hot)}
+.timed .tabbar{grid-template-rows:repeat(6,20px) 16px}.timed .tabbar::before{bottom:26px}.tabbar em{position:relative;margin-top:4px;min-height:12px}.tabbar em::before{content:"";position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--soft)}.tabbar em b{position:absolute;top:3px;height:6px}
+.tabbar em b.early{background:var(--early)}.tabbar em b.late{background:var(--late)}.tabbar i.off.early span{box-shadow:0 0 0 1.5px var(--early)}.tabbar i.off.late span{box-shadow:0 0 0 1.5px var(--late)}.tx-early{color:var(--early)}.tx-late{color:var(--late)}
+.beatrow{grid-template-rows:20px 24px 16px}.beatrow::before{inset:32px 0 auto;height:1px;background:var(--line)}.tabbar i.cnt{font-size:13px;color:var(--soft)}.beatrow i{line-height:24px}
+#stage:not(:empty){display:grid;gap:12px}.beats{display:flex;gap:6px;align-items:center}.beats i{font:700 18px/30px var(--h);width:30px;text-align:center;border-radius:15px;border:1.5px solid var(--line);color:var(--soft)}.beats i:first-child{width:42px;border-radius:6px;border-color:var(--ink);color:var(--ink)}.beats i.on{background:var(--ink);border-color:var(--ink);color:var(--bg)}.beats i:first-child.on{background:var(--tele);border-color:var(--ink);color:#15120d}
+.tmeter{--c:var(--line);display:grid;gap:8px;padding:12px 14px;border-radius:10px;background:var(--panel);border-left:10px solid var(--c);border-right:10px solid var(--c)}.tmeter[data-side=early]{--c:var(--early);border-right-color:var(--panel)}.tmeter[data-side=late]{--c:var(--late);border-left-color:var(--panel)}.tmeter[data-side=even]{--c:var(--ink)}.tmeter .word{font:700 30px/1 var(--h);font-variant-numeric:tabular-nums}.tmeter[data-side=early] .word{color:var(--early)}.tmeter[data-side=late] .word{color:var(--late)}
+.track{position:relative;display:flex;justify-content:space-between;height:26px;align-items:center;padding:0 8px;border-radius:5px;background:var(--bg);font-size:14px}.track::before{content:"";position:absolute;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--soft)}.track span:first-child{color:var(--early)}.track span{color:var(--late)}.track i{position:absolute;left:50%;top:-3px;bottom:-3px;width:10px;margin-left:-5px;border-radius:4px;background:var(--c);transition:left .12s linear}#replaybox .tmeter{padding-block:8px}#replaybox .word{font-size:24px}
+.trend{display:block;width:100%;max-width:520px;height:auto;background:var(--panel);border-radius:8px}.trend text{font:600 13px Barlow,sans-serif;fill:var(--soft)}.trend .zero{stroke:var(--soft)}.trend circle{fill:var(--soft);opacity:.65}.trend .early{fill:var(--early)}.trend .late{fill:var(--late)}.trend polyline{fill:none;stroke:var(--ink);stroke-width:2.5;stroke-linejoin:round}#tcur{stroke:var(--hot);stroke-width:2}
+canvas{width:100%;height:170px;display:block;background:var(--panel);border-radius:8px}audio{width:100%}details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
+</style>
+<main class="wrap" id="view"><noscript>This app needs JavaScript.</noscript></main>
+<nav aria-label="Sections"><div><a href="#today">Today</a><a href="#drills">Drills</a><a href="#songs">Songs</a><a href="#tools">Tools</a><a href="#progress">Progress</a></div></nav>
+<div id="say" role="status"></div>
+<input type="file" id="pick" accept="audio/*,video/*,.m4a,.mp3,.wav,.flac" hidden>
+<script src="engine.js"></script>
+<script src="data.js"></script>
+<script src="transcribe.js"></script>
+<script src="audio.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
