@@ -1,0 +1,21 @@
+# docker compose up -d     or     podman compose up -d
+# This downloads the prebuilt image. Add --build to build it from these files instead.
+name: guitar-practice-coach
+services:
+  coach:
+    image: ghcr.io/gtotten/guitar-practice-coach:latest
+    build: .
+    ports:
+      # Only this computer can connect. The app has no login, so think before removing 127.0.0.1.
+      - "127.0.0.1:${PORT:-8000}:8000"
+    environment:
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
+    volumes:
+      - progress:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+volumes:
+  progress:
+    name: guitar-practice-progress

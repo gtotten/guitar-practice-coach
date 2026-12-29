@@ -35,7 +35,7 @@ main{padding-block:26px 10px}
 <style>
 .parts{display:grid;gap:0;border-top:2px solid var(--ink)}.part{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:14px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line)}.part>b{font:700 34px/1 var(--h)}.part>b small{font:500 14px Barlow,sans-serif}.part.done>*:not(.act){opacity:.5}.part .act{display:flex;gap:8px}
 @media(max-width:560px){.part{grid-template-columns:48px minmax(0,1fr)}.part .act{grid-column:2}}
-.note{background:var(--panel);border-radius:10px;padding:16px 18px;display:grid;gap:8px}.cols{display:grid;gap:26px}@media(min-width:860px){.cols{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.note{background:var(--panel);border-radius:10px;padding:16px 18px;display:grid;gap:8px}.cols{display:grid;gap:26px}.cols>.stackv{align-content:start}@media(min-width:860px){.cols{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 .bar{height:14px;background:var(--panel);border-radius:3px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ink)}.bar i.low{background:var(--hot)}
 .sk{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:4px 12px;align-items:center}.sk .bar{grid-column:1}.sk b{font:700 24px/1 var(--h);text-align:right}
 .big{font:700 clamp(56px,13vw,92px)/.9 var(--h)}
@@ -67,6 +67,7 @@ canvas{width:100%;height:170px;display:block;background:var(--panel);border-radi
 <script src="data.js"></script>
 <script src="transcribe.js"></script>
 <script src="audio.js"></script>
+<script src="local.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
