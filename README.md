@@ -42,7 +42,7 @@ Press `Ctrl+C` to stop.
 
 ### As plain web files
 
-Any static web server works, for example `python3 -m http.server 8000 --bind 127.0.0.1` in the folder (`py` instead of `python3` on Windows). Progress is then kept only in the browser. Double-clicking `index.html` does not work fully, because browsers block a page opened from disk from loading the tab-writing model.
+Any static web server works, for example `python3 -m http.server 8000 --bind 127.0.0.1` in the folder (`py` instead of `python3` on Windows). Progress is then kept only in the browser, up to the newest 1,000 takes. Double-clicking `index.html` does not work fully, because browsers block a page opened from disk from loading the tab-writing model.
 
 ## Where your progress is saved
 
@@ -52,9 +52,9 @@ Any static web server works, for example `python3 -m http.server 8000 --bind 127
 | `node server.js` | The `data` folder beside `server.js` (set `DATA_DIR` to change it) |
 | Plain web files | This browser only |
 
-The folder holds `state.json` (tempos, routine and custom drills), `attempts.json` (every scored take), `songs.json`, and an `audio` folder with the song recordings you add. Input device, buffer and calibration settings stay in each browser, because they depend on the device.
+The folder holds `state.json` (tempos, routine and custom drills), `attempts.json` (every scored take), `songs.json`, `gone.json` (ids of takes and songs you removed, so another browser does not bring them back), and an `audio` folder with the song recordings you add. Input device, buffer and calibration settings stay in each browser, because they depend on the device.
 
-If you used the app in the same browser and at the same address before, the server picks up that history the first time you open it. If the server is down while you play, the browser keeps the takes and sends them the next time you open the app.
+If you used the app in the same browser and at the same address before, the server picks up that history the next time you open it, and adds it to what it already has. If the server is down while you play, the browser keeps your changes and sends them when the server is back or the next time you open the app. Changes made on two devices are merged; if both changed the same drill, the most recent take wins.
 
 **Backups.** **Tools > Your progress** downloads a backup file and restores one. It holds everything except the song recordings. To copy the whole folder out of the container, run `docker cp guitar-coach:/data ./my-backup` (with Compose, `docker compose cp coach:/data ./my-backup`). `docker compose down -v` and `docker volume rm` delete your progress.
 

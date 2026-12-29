@@ -4,7 +4,7 @@
    DATA_DIR       folder for your progress (./data)
    ALLOWED_HOSTS  extra host names, comma separated, for use behind an HTTPS proxy */
 'use strict';
-const http = require('node:http'), fs = require('node:fs'), fsp = fs.promises, path = require('node:path');
+const http = require('node:http'), fs = require('node:fs'), fsp = fs.promises, path = require('node:path'), crypto = require('node:crypto');
 const PORT = +(process.env.PORT || 8000), HOST = process.env.HOST || '127.0.0.1', DATA = path.resolve(process.env.DATA_DIR || path.join(__dirname, 'data')), AUDIO = path.join(DATA, 'audio');
 const HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', ...(process.env.ALLOWED_HOSTS || '').split(',').map(h => h.trim().toLowerCase()).filter(Boolean)]);
 const MB = 1024 * 1024, MAX_JSON = 20 * MB, MAX_AUDIO = 300 * MB;
@@ -14,7 +14,7 @@ const JS = 'text/javascript; charset=utf-8', FILES = { 'index.html': 'text/html;
 const TYPES = { mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', ogg: 'audio/ogg', flac: 'audio/flac', aac: 'audio/aac', webm: 'audio/webm', mp4: 'video/mp4', mov: 'video/quicktime', bin: 'application/octet-stream' };
 const extOf = type => ({ 'audio/x-m4a': 'm4a', 'audio/x-wav': 'wav', 'audio/wave': 'wav', 'audio/vnd.wave': 'wav', 'audio/x-flac': 'flac', 'audio/mp3': 'mp3', 'audio/x-aac': 'aac', 'video/webm': 'webm' })[type] || Object.keys(TYPES).find(k => TYPES[k] === type) || 'bin';
 
-/* ---------- storage: one JSON file each for state, attempts and songs, plus the audio files ---------- */
+/* ---------- storage: one JSON file each for state, attempts, songs and the ids of removed ones, plus the audio files ---------- */
 const fileOf = name => path.join(DATA, name + '.json');
 function load(name, empty) {
   let text; try { text = fs.readFileSync(fileOf(name), 'utf8'); } catch (e) { if (e.code === 'ENOENT') return empty; throw e; }
@@ -39,11 +39,15 @@ async function readJson(req) {
 }
 async function api(req, res, [kind, id, ...rest]) {
   const m = req.method; if (rest.length || id != null && !/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw new Refuse(404, 'Not found');
-  if (kind === 'data' && id == null && m === 'GET') return send(res, 200, { app: 'guitar-practice-coach', rev: store.state.rev, state: store.state.data, attempts: Object.values(store.attempts), songs: Object.values(store.songs), audio: [...audio.keys()] });
-  if (kind === 'state' && id == null && m === 'GET') return send(res, 200, { rev: store.state.rev, state: store.state.data });
-  if (kind === 'state' && id == null && m === 'PUT') { const data = await readJson(req), rev = store.state.rev + 1; store.state = { rev, data }; await persist('state'); return send(res, 200, { rev }); }
-  if ((kind === 'attempts' || kind === 'songs') && id && m === 'PUT') { const v = await readJson(req); if (v.id !== id) throw new Refuse(400, 'The id does not match'); store[kind][id] = v; await persist(kind); return send(res, 200, {}); }
-  if ((kind === 'attempts' || kind === 'songs') && id && m === 'DELETE') { delete store[kind][id]; await persist(kind); if (kind === 'songs') { audio.delete(id); await dropAudio(id); } return send(res, 200, {}); }
+  if (kind === 'data' && id == null && m === 'GET') return send(res, 200, { app: 'guitar-practice-coach', id: store.state.id, gone: Object.keys(store.gone), rev: store.state.rev, state: store.state.data, attempts: Object.values(store.attempts), songs: Object.values(store.songs), audio: [...audio.keys()] });
+  if (kind === 'state' && id == null && m === 'GET') return send(res, 200, { id: store.state.id, rev: store.state.rev, state: store.state.data });
+  if (kind === 'state' && id == null && m === 'PUT') {
+    const data = await readJson(req), from = req.headers['if-match'], { id } = store.state; // If-Match names the data folder and revision the change was based on
+    if (from != null && from !== `"${id}.${store.state.rev}"`) return send(res, 409, { id, rev: store.state.rev, state: store.state.data });
+    const rev = store.state.rev + 1; store.state = { id, rev, data }; await persist('state'); return send(res, 200, { rev });
+  }
+  if ((kind === 'attempts' || kind === 'songs') && id && m === 'PUT') { const v = await readJson(req); if (v.id !== id) throw new Refuse(400, 'The id does not match'); store[kind][id] = v; await persist(kind); if (store.gone[kind + '/' + id]) { delete store.gone[kind + '/' + id]; await persist('gone'); } return send(res, 200, {}); }
+  if ((kind === 'attempts' || kind === 'songs') && id && m === 'DELETE') { store.gone[kind + '/' + id] = Date.now(); delete store[kind][id]; await persist('gone'); await persist(kind); if (kind === 'songs') { audio.delete(id); await dropAudio(id); } return send(res, 200, {}); }
   if (kind === 'audio' && id && m === 'GET') { const f = audio.get(id); if (!f) throw new Refuse(404, 'Not found'); return stream(res, path.join(AUDIO, f), TYPES[path.extname(f).slice(1)] || TYPES.bin); }
   if (kind === 'audio' && id && m === 'PUT') {
     const name = id + '.' + extOf((req.headers['content-type'] || '').split(';')[0].trim().toLowerCase()), tmp = path.join(AUDIO, `.${id}.${process.hrtime.bigint()}.tmp`);
@@ -71,7 +75,8 @@ async function handle(req, res) {
 
 try {
   fs.mkdirSync(AUDIO, { recursive: true }); fs.accessSync(DATA, fs.constants.W_OK); fs.accessSync(AUDIO, fs.constants.W_OK);
-  store = { state: load('state', { rev: 0, data: null }), attempts: load('attempts', {}), songs: load('songs', {}) };
+  store = { state: load('state', { rev: 0, data: null }), attempts: load('attempts', {}), songs: load('songs', {}), gone: load('gone', {}) };
+  if (!store.state.id) { store.state.id = crypto.randomUUID(); fs.writeFileSync(fileOf('state') + '.tmp', JSON.stringify(store.state)); fs.renameSync(fileOf('state') + '.tmp', fileOf('state')); } // tells browsers a new data folder from this one
   audio = new Map(fs.readdirSync(AUDIO).filter(f => !f.startsWith('.')).map(f => [f.slice(0, f.lastIndexOf('.')), f]));
 } catch (e) { console.error(`Cannot use the data folder ${DATA}: ${e.message}`); process.exit(1); }
 const server = http.createServer((req, res) => handle(req, res).catch(e => {

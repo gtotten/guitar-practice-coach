@@ -12,23 +12,32 @@ const FRESH = () => ({ v: 1, sk: {}, dr: {}, log: {}, day: null, custom: {}, coa
 let S = { ...FRESH(), ...Sound.read('gp-state', {}) }, attempts = Sound.read('gp-attempts', []), songs = Sound.read('gp-songs', []);
 let db = null, base = '', ready = false, sample = null, dirty = false, saving = false, busy = false, queue = [], local = null;
 const plainDrill = id => (Object.hasOwn(S.custom, id) ? S.custom[id] : null) || D.MAP[id], drill = id => plainDrill(id) || version(id), allDrills = () => [...D.DRILLS, ...Object.values(S.custom)];
-function save() { Sound.write('gp-state', S); dirty = true; clearTimeout(save.t); save.t = setTimeout(flush, 700); }
+// The state is kept with the server copy it grew from, so changes made in two places can be merged.
+const stash = () => { if (!local) return Sound.write('gp-state', S); const was = S; S = local.keep(S); if (S !== was) mendDay(); };
+// Beside a database the browser only needs a recent copy. Without one it is the only copy, so it holds more.
+const HOLD = 1000, stashTakes = () => Sound.write('gp-attempts', attempts.slice(0, db ? 120 : HOLD));
+function save() { stash(); dirty = true; clearTimeout(save.t); save.t = setTimeout(flush, 700); }
 async function flush() { if (!db || !ready || saving || !dirty) return; saving = true; dirty = false; try { await db.doc(base).set(JSON.parse(JSON.stringify(S))); } catch (e) { dirty = true; note('Your last changes are saved on this device only for now.'); setTimeout(flush, 15000); } saving = false; if (dirty && !save.t2) save.t2 = setTimeout(() => { save.t2 = 0; flush(); }, 1500); }
 const savedWhere = () => local ? 'Saved to the data folder of the computer running this app.' : ready ? 'Saved to your account, so it follows you between devices.' : window.claude ? 'Saved on this device. Sign in on claude.ai to share it between devices.' : 'Saved in this browser only. Clearing its site data erases your progress, so download a backup from Tools now and then.';
 const note = t => { const n = $('#store'); if (n) n.textContent = t; };
 const rootOf = () => base.replace(/\/state$/, '');
+const safeToDraw = () => !(cur && res || [...view.querySelectorAll('audio')].some(a => !a.paused)) && !/^(input|textarea|select)$/i.test(document.activeElement?.tagName);
+const mendDay = () => { if (S.day?.parts?.some(p => p.ids.some(i => i !== 'song' && !drill(i)))) plan(true); }; // the merged routine may name a drill removed elsewhere
+function adopt(was, now) { // another page or device saved first: add its changes to ours. False means not now, ask again later.
+  if (busy) return false; S = { ...FRESH(), ...local.merge(was, S, now) }; mendDay(); if (JSON.stringify(S) !== JSON.stringify(now)) save(); else stash(); if (safeToDraw()) render(); return true;
+}
 async function putDoc(list, o) { if (!db || !ready) { queue.push([list, o]); return; } try { await db.doc(rootOf() + '/lists/' + list + '/' + o.id).set(JSON.parse(JSON.stringify(o))); } catch { queue.push([list, o]); clearTimeout(putDoc.t); putDoc.t = setTimeout(() => { const q = queue; queue = []; q.forEach(x => putDoc(...x)); }, 20000); } }
 async function connect() {
-  let host = window.claude; if (host?.use) host.use('sample').then(s => { sample = s; render(); }); else { host = await window.LocalStore?.connect(); if (!host) return; local = LocalStore; }
+  let host = window.claude; if (host?.use) host.use('sample').then(s => { sample = s; render(); }); else { host = await window.LocalStore?.connect(); if (!host) return; local = LocalStore; local.adopt = adopt; }
   try {
     const [d, u] = await Promise.all([host.use('db'), host.use('user')]); if (!d || !u) return; const id = await u.id(); if (!id) return;
     const root = 'data/users/' + id; base = root + '/state'; const got = await d.doc(base).get(), pend = S; db = d;
-    if (got.exists) { S = { ...FRESH(), ...JSON.parse(JSON.stringify(got.data())) }; } else S = { ...FRESH(), ...pend };
+    if (got.exists) { S = { ...FRESH(), ...JSON.parse(JSON.stringify(got.data())) }; } else S = { ...FRESH(), ...pend }; if (local) mendDay();
     const [as, so] = await Promise.all([d.collection(root + '/lists/attempts').orderBy('t', 'desc').limit(300).get(), d.collection(root + '/lists/songs').get()]);
     const seen = new Set(as.docs.map(x => x.id)); attempts = [...queue.filter(q => q[0] === 'attempts' && !seen.has(q[1].id)).map(q => q[1]).reverse(), ...as.docs.map(x => ({ ...x.data() }))]; songs = so.docs.map(x => JSON.parse(JSON.stringify(x.data())));
-    ready = true; const q = queue; queue = []; if (got.exists) q.filter(x => x[0] === 'attempts').forEach(x => learn(x[1])); q.forEach(x => putDoc(...x)); if (q.length || !got.exists && S.since) save();
-    d.doc(base).onSnapshot(s => { if (!s.exists || dirty || saving || busy) return; const j = JSON.stringify(s.data()); if (j === connect.last) return; connect.last = j; S = { ...FRESH(), ...JSON.parse(j) }; Sound.write('gp-state', S); if (cur && res || [...view.querySelectorAll('audio')].some(a => !a.paused)) return; if (!/^(input|textarea|select)$/i.test(document.activeElement?.tagName)) render(); });
-    Sound.write('gp-attempts', attempts.slice(0, 120)); if (local) { Sound.write('gp-state', S); Sound.write('gp-songs', songs); sendAudio(); } render();
+    ready = true; const q = queue; queue = []; if (got.exists && !local) q.filter(x => x[0] === 'attempts').forEach(x => learn(x[1])); q.forEach(x => putDoc(...x)); if (q.length || !got.exists && S.since || local?.changed()) save();
+    d.doc(base).onSnapshot(s => { if (!s.exists || dirty || saving || busy) return; const j = JSON.stringify(s.data()); if (j === connect.last) return; connect.last = j; S = { ...FRESH(), ...JSON.parse(j) }; Sound.write('gp-state', S); if (safeToDraw()) render(); });
+    stashTakes(); if (local) { stash(); Sound.write('gp-songs', songs); sendAudio(); } render();
   } catch (e) { console.warn('storage', e); }
 }
 
@@ -69,7 +78,7 @@ function learn(a) { // one attempt updates the skill level and the drill's tempo
     if (r.streak >= 3) { r.bpm = Math.min(d.goal + 30, r.bpm + 5); r.streak = 0; a.move = 5; } else if (r.streak <= -2) { r.bpm = Math.max(40, r.bpm - 8); r.streak = 0; a.move = -8; }
   }
 }
-function log(d, score, bpm, m, self) { const a = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5), t: Date.now(), d: d.id, score: Math.round(score), bpm: Math.round(bpm || 0), m: m || {}, ...(self ? { self: true } : {}) }; learn(a); attempts.unshift(a); Sound.write('gp-attempts', attempts.slice(0, 120)); putDoc('attempts', a); save(); return a; }
+function log(d, score, bpm, m, self) { const a = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5), t: Date.now(), d: d.id, score: Math.round(score), bpm: Math.round(bpm || 0), m: m || {}, ...(self ? { self: true } : {}) }; learn(a); attempts.unshift(a); stashTakes(); putDoc('attempts', a); save(); return a; }
 function need(d) { // higher = practise sooner
   const v = level(d.skill), scored = attempts.length, wd = new Date().getDay(); let n = v == null ? 62 : 100 - v; n += Math.min(8, ...['', '-one', '-two'].map(x => daysAgo(S.dr[d.id + x]?.t))) * 2;
   if (d.day === wd) n += scored < 6 ? 60 : 8; if (S.coach?.focus?.some(f => f.skill === d.skill)) n += 18; if (S.custom[d.id] && !S.dr[d.id]) n += 22; return n;
@@ -302,8 +311,10 @@ async function restore(file) {
   if (b?.app !== 'guitar-practice-coach' || !isObj(b.state) || !Array.isArray(b.attempts) || !Array.isArray(b.songs)) return say('That is not a backup from this app. Nothing was changed.');
   const fresh = FRESH(), st = {}; for (const k in fresh) { const v = b.state[k]; st[k] = v == null || (isObj(fresh[k]) && !isObj(v)) || (Array.isArray(fresh[k]) && !Array.isArray(v)) ? fresh[k] : v; }
   const lacks = (list, x) => okId(x) && !list.some(y => y.id === x.id), as = b.attempts.filter(x => lacks(attempts, x) && typeof x.d === 'string').map(x => ({ ...x, t: num(x.t), score: num(x.score), bpm: num(x.bpm), m: isObj(x.m) ? x.m : {} })), so = b.songs.filter(x => lacks(songs, x));
-  S = st; attempts = [...attempts, ...as].sort((x, y) => y.t - x.t); songs = [...songs, ...so]; Sound.write('gp-attempts', attempts.slice(0, 120)); Sound.write('gp-songs', songs); save(); render(); say(`Backup restored: ${as.length} takes and ${so.length} songs added.`);
-  for (const x of as) await putDoc('attempts', x); for (const x of so) await putDoc('songs', x);
+  S = st; attempts = [...attempts, ...as].sort((x, y) => y.t - x.t); songs = [...songs, ...so]; stashTakes(); Sound.write('gp-songs', songs); save(); render();
+  const done = `Backup restored: ${as.length} takes and ${so.length} songs added.`; if (!db) return say(done + (attempts.length > HOLD ? ` This browser keeps only the newest ${HOLD} takes.` : ''));
+  say('Saving the restored takes and songs. Keep this page open.'); for (const x of as) await putDoc('attempts', x); for (const x of so) await putDoc('songs', x);
+  const left = local ? await local.sync() : queue.length; say(left ? `Backup restored, but ${left} items are not saved to ${local ? 'the server' : 'your account'} yet. ${local ? 'They are kept in this browser and will be sent later.' : 'Keep this page open while the app tries again.'}` : done);
 }
 function dropPlayer() { if (player) { player.el.pause(); URL.revokeObjectURL(player.url); player = null; } }
 function recs() { const need = k => level(k) == null ? 45 : 100 - level(k); return [...D.SONGS].filter(s => !songs.some(x => x.title === s.title)).map(s => ({ ...s, n: need(s.skills[0]) + need(s.skills[1]) * .5 })).sort((a, b) => b.n - a.n); }
@@ -412,11 +423,11 @@ const acts = {
     Sound.onStop(() => { clicking = false; if ($('#stage .beats')) stage(''); view.querySelectorAll('.tabbar i.now').forEach(x => x.classList.remove('now')); const q = $('#clickb'); if (q) { q.textContent = 'Practice, no score'; q.classList.remove('live'); } }); const b = $('#clickb'); b.textContent = 'Stop'; b.classList.add('live'); },
   async backonly() { const b = $('#clickb'); if (clicking) return halt(); halt(); clicking = true; const tk = D.TRACKS[cur.track]; await Sound.backing(tk, { onBar: i => stage(chartNow(tk, i % tk.bars.length)) }); Sound.onStop(() => { clicking = false; const q = $('#clickb'); if (q) { q.textContent = 'Backing only'; q.classList.remove('live'); } }); b.textContent = 'Stop'; b.classList.add('live'); },
   self(v) { const d = cur; halt(); log(d, +v, d.kind === 'grid' ? S.dr[d.id]?.bpm || d.bpm : 0, {}, true); res = null; render(); say('Logged as self-rated.'); }, songself(v) { const s = openSong; log(D.MAP.song, +v, 0, { song: s.title, speed: Math.round(speed * 100) }, true); say(v > 90 ? 'Logged. Try 5% faster next time.' : 'Logged.'); },
-  forget(id) { const a = attempts.find(x => x.id === id); attempts = attempts.filter(x => x.id !== id); if (a) { const k = drill(a.d).skill, dr = S.dr[a.d]; if (a.move && dr) dr.bpm -= a.move; replay(k, a.d); if (db) db.collection(rootOf() + '/lists/attempts').doc(id).delete().catch(() => { }); } Sound.write('gp-attempts', attempts.slice(0, 120)); res = null; save(); render(); say('Take removed.'); },
+  forget(id) { const a = attempts.find(x => x.id === id); attempts = attempts.filter(x => x.id !== id); if (a) { const k = drill(a.d).skill, dr = S.dr[a.d]; if (a.move && dr) dr.bpm -= a.move; replay(k, a.d); if (db) db.collection(rootOf() + '/lists/attempts').doc(id).delete().catch(() => { }); else if (!window.claude) LocalStore.dropped('attempts/' + id); } stashTakes(); res = null; save(); render(); say('Take removed.'); },
   demo, coach, tip, more, backup, freetip, free, tuner, replay() { const b = $('#replaybox'), e = $('#replay'); if (!e) return; b.scrollIntoView({ block: 'start' }); e.currentTime = Math.max(0, raw.grid.t0 - raw.grid.beat * (raw.grid.live ? 4 : 1)); e.play().catch(() => say('Playback was blocked. Press play on the player.')); }, cal: calibrate, intest: inputTest, openin: openIn, tab: writeTab, lick, allsongs() { songList.all = true; render(); },
   song(id) { if (!id) return location.hash = 'songs'; tab = 'songs'; cur = null; openSong = songs.find(s => s.id === id); loop = null; render(); loadPlayer(openSong).then(() => { if (player) render(); }); scrollTo(0, 0); },
   take(a) { const [src, i] = a.split(':'), p = (src === 'd' ? D.SONGS : S.picks)[i], s = { id: 's' + Date.now().toString(36), title: p.title, artist: p.artist, why: p.why, t: Date.now() }; songs.push(s); S.songId = s.id; saveSong(s); save(); openSong = s; render(); scrollTo(0, 0); say('Added to your routine.'); }, usesong() { S.songId = openSong.id; save(); render(); },
-  delsong() { if (confirmDel !== openSong.id) { confirmDel = openSong.id; render(); view.querySelector('details:last-of-type').open = true; return; } const s = openSong; songs = songs.filter(x => x !== s); if (S.songId === s.id) S.songId = null; idb('readwrite', o => o.delete(s.id)).catch(() => { }); if (db) db.collection(rootOf() + '/lists/songs').doc(s.id).delete().catch(() => { }); Sound.write('gp-songs', songs); save(); openSong = null; dropPlayer(); render(); },
+  delsong() { if (confirmDel !== openSong.id) { confirmDel = openSong.id; render(); view.querySelector('details:last-of-type').open = true; return; } const s = openSong; songs = songs.filter(x => x !== s); if (S.songId === s.id) S.songId = null; idb('readwrite', o => o.delete(s.id)).catch(() => { }); if (db) db.collection(rootOf() + '/lists/songs').doc(s.id).delete().catch(() => { }); else if (!window.claude) LocalStore.dropped('songs/' + s.id); Sound.write('gp-songs', songs); save(); openSong = null; dropPlayer(); render(); },
   play() { const e = player.el; if (e.paused) { if (loop) e.currentTime = span(openSong)[0]; e.play().catch(() => say('Playback was blocked. Tap Play again.')); } else e.pause(); }, unloop() { loop = null; render(); }, bar(k) { k = +k; loop = !loop || loop[0] !== loop[1] ? [k, k] : [Math.min(loop[0], k), Math.max(loop[0], k)]; if (player) player.el.currentTime = openSong.beats[bars(openSong)[loop[0]]]; const y = scrollY; render(); scrollTo(0, y); },
   shift(v) { const s = openSong; s.bar = ((s.bar + +v) % s.per + s.per) % s.per; loop = null; saveSong(s); const y = scrollY; render(); scrollTo(0, y); }, copytab() { const t = [...view.querySelectorAll('#tabout pre')].map(p => p.textContent).join('\n\n'); navigator.clipboard.writeText(t).then(() => say('Tab copied.'), () => say('Copying was blocked. Select the tab and copy it.')); },
   mb(v) { met.bpm = E.clamp(met.bpm + +v, 35, 220); $('#mbpm').textContent = $('#mr').value = met.bpm; $('#mbpm').textContent = met.bpm; }, taptempo() { const n = performance.now(); taps = taps.filter(t => n - t < 2500 * taps.length + 2500 && n - taps[taps.length - 1] < 2500); taps.push(n); if (taps.length > 6) taps.shift(); if (taps.length > 2) { met.bpm = E.clamp(Math.round(60000 * (taps.length - 1) / (n - taps[0])), 35, 220); $('#mbpm').textContent = met.bpm; $('#mr').value = met.bpm; } },
@@ -433,7 +444,7 @@ $('#pick').addEventListener('change', e => { const f = e.target.files[0]; if (!f
 addEventListener('hashchange', () => { if (busy) { halt(); busy = false; } go(location.hash.slice(1)); });
 document.querySelector('nav').addEventListener('click', e => { const a = e.target.closest('a'); if (a && a.hash === location.hash) { if (busy) { halt(); busy = false; } go(a.hash.slice(1)); } });
 let rw = innerWidth; addEventListener('resize', () => { if (innerWidth !== rw) { rw = innerWidth; if (!busy && !/^(input|textarea|select)$/i.test(document.activeElement?.tagName)) render(); } });
-addEventListener('pagehide', () => { if (sess) Sound.write('gp-state', S); if (local) { if (sess) dirty = true; flush(); } });
+addEventListener('pagehide', () => { if (sess) stash(); if (local) { if (sess) dirty = true; flush(); } });
 const boot = h => { if (h?.tab) tab = h.tab; if (h?.cur && drill(h.cur)) cur = drill(h.cur); if (!h?.tab && location.hash) go(location.hash.slice(1)); else render(); connect(); };
 window.claude?.hot?.snapshot?.(() => ({ tab, cur: cur?.id || null })); window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.hot?.data);
 }
