@@ -10,7 +10,7 @@ const HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', ...(process.env.ALLOWE
 const MB = 1024 * 1024, MAX_JSON = 20 * MB, MAX_AUDIO = 300 * MB;
 
 // Only these files are served, so the data folder is never reachable as a page.
-const JS = 'text/javascript; charset=utf-8', FILES = { 'index.html': 'text/html; charset=utf-8', 'app.js': JS, 'audio.js': JS, 'capture.worklet.js': JS, 'data.js': JS, 'engine.js': JS, 'local.js': JS, 'transcribe.js': JS, 'pitch-model.json': 'application/json' };
+const JS = 'text/javascript; charset=utf-8', FILES = { 'index.html': 'text/html; charset=utf-8', 'app.js': JS, 'audio.js': JS, 'capture.worklet.js': JS, 'data.js': JS, 'engine.js': JS, 'guides.js': JS, 'local.js': JS, 'tabs.js': JS, 'transcribe.js': JS, 'pitch-model.json': 'application/json' };
 const TYPES = { mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', ogg: 'audio/ogg', flac: 'audio/flac', aac: 'audio/aac', webm: 'audio/webm', mp4: 'video/mp4', mov: 'video/quicktime', bin: 'application/octet-stream' };
 const extOf = type => ({ 'audio/x-m4a': 'm4a', 'audio/x-wav': 'wav', 'audio/wave': 'wav', 'audio/vnd.wave': 'wav', 'audio/x-flac': 'flac', 'audio/mp3': 'mp3', 'audio/x-aac': 'aac', 'video/webm': 'webm' })[type] || Object.keys(TYPES).find(k => TYPES[k] === type) || 'bin';
 

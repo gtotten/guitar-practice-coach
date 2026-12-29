@@ -2,7 +2,7 @@
 window.Sound = (() => {
   let ctx = null, input = null, clockId = 0; const E = Ear;
   const ac = async () => { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)({ latencyHint: { normal: 'balanced', large: .06, largest: .15 }[read('gp-buffer', 'normal')] || 'balanced' }); if (ctx.state !== 'running') await ctx.resume(); return ctx; };
-  const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { } };
+  const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } }; // false when the browser's storage is full
 
   /* ---------- input ---------- */
   const why = e => e && e.name === 'NotFoundError' ? 'No microphone or audio interface was found. Plug it in and try again.'
@@ -73,7 +73,7 @@ window.Sound = (() => {
   }
   /* mixes a click into a finished take, on the exact beat positions the scoring used */
   function withClicks({ x, sr, grid }) {
-    const y = new Float32Array(x), top = E.peakOf(x) || 1; for (let k = grid.live ? -4 : 0; k <= Math.floor(grid.end + .01); k++) { const s = Math.round((grid.t0 + k * grid.beat) * sr), hi = ((k % 4) + 4) % 4 === 0, f = hi ? 2600 : 1300, n = Math.round((hi ? .14 : .03) * sr); if (s < 0) continue; for (let i = 0; i < n && s + i < y.length; i++) y[s + i] += top * (hi ? .55 : .35) * Math.sin(2 * Math.PI * f * i / sr) * Math.exp(-i / sr * (hi ? 32 : 140)); } return { x: y, sr };
+    const y = new Float32Array(x), top = E.peakOf(x) || 1; for (let k = grid.live ? -4 : 0; k <= Math.floor(grid.end + .01); k++) { const s = Math.round((grid.t0 + k * grid.beat) * sr), hi = grid.downs && k >= 0 ? grid.downs.some(d => Math.abs(k % grid.cycle - d) < .01) : ((k % 4) + 4) % 4 === 0, f = hi ? 2600 : 1300, n = Math.round((hi ? .14 : .03) * sr); if (s < 0) continue; for (let i = 0; i < n && s + i < y.length; i++) y[s + i] += top * (hi ? .55 : .35) * Math.sin(2 * Math.PI * f * i / sr) * Math.exp(-i / sr * (hi ? 32 : 140)); } return { x: y, sr };
   }
   function wav({ x, sr }) { const b = new DataView(new ArrayBuffer(44 + x.length * 2)), s = (o, t) => [...t].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0))), g = .9 / (E.peakOf(x) || 1); s(0, 'RIFF'); b.setUint32(4, 36 + x.length * 2, true); s(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, sr, true); b.setUint32(28, sr * 2, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true); s(36, 'data'); b.setUint32(40, x.length * 2, true); for (let i = 0; i < x.length; i++) b.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x[i] * g)) * 32767, true); return new Blob([b], { type: 'audio/wav' }); }
 
