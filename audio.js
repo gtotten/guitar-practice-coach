@@ -2,7 +2,7 @@
 window.Sound = (() => {
   let ctx = null, input = null, clockId = 0; const E = Ear;
   const ac = async () => { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)({ latencyHint: { normal: 'balanced', large: .06, largest: .15 }[read('gp-buffer', 'normal')] || 'balanced' }); if (ctx.state !== 'running') await ctx.resume(); return ctx; };
-  const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { } };
+  const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } }; // false when the browser's storage is full
 
   /* ---------- input ---------- */
   const why = e => e && e.name === 'NotFoundError' ? 'No microphone or audio interface was found. Plug it in and try again.'

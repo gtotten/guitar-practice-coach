@@ -17,6 +17,12 @@ window.Tabs = (() => {
     if (h) m += h.fret > n.fret ? 'p' : 'h'; else if (s) m += (s.fret > n.fret ? '\\' : '/') + (s.slideOutType === 2 ? 'l' : ''); // l: legato, not picked again
     if (n.isDead) m += 'x'; if (n.hasBend) m += 'b'; if (n.vibrato || n.beat.vibrato) m += 'v'; if (n.harmonicType) m += 'o'; return m;
   }
+  // Swing is a mark on the bar, not in the note positions: [length of a pair, where its second note really falls], by alphaTab's TripletFeel
+  const FEEL = { 1: [.5, 1 / 3], 2: [1, 2 / 3], 3: [.5, .375], 4: [1, .75], 5: [.5, .125], 6: [1, .25] };
+  function swing(hits, feel) { // moves the second note of each even pair. Pairs with any other rhythm in them stay as written.
+    const [len, to] = FEEL[feel] || []; if (!len) return hits; const pair = t => Math.floor(t / len + .001), off = t => t - pair(t) * len, near = (a, b) => Math.abs(a - b) < .01, odd = new Set(hits.filter(([t]) => !near(off(t), 0) && !near(off(t), len / 2)).map(([t]) => pair(t)));
+    return hits.map(([t, ns]) => [near(off(t), len / 2) && !odd.has(pair(t)) ? r4(pair(t) * len + to) : t, ns]);
+  }
   function fromScore(sc, src = 'gp') {
     const meta = []; let bpm = sc.tempo || 100;
     for (const m of sc.masterBars) { const a = m.tempoAutomations?.[0]; if (a?.value) bpm = a.value; meta.push([r4(m.calculateDuration() / 960), Math.round(bpm), String(m.section ? m.section.text || m.section.marker || "" : "").trim().slice(0, 24)]); }
@@ -24,12 +30,12 @@ window.Tabs = (() => {
     for (const t of sc.tracks) {
       const st = t.staves[0], name = String(t.name || 'Track').slice(0, 40), tune = st?.stringTuning?.tunings || st?.tuning || [];
       if (!st || st.isPercussion || tune.length !== 6) { skipped.push(name); continue; }
-      const open = [...tune].reverse(), capo = st.capo || 0; if (open[0] < 34) { skipped.push(name); continue; } let ring = 0, all = 0; // a six-string bass is an octave down
-      const bars = st.bars.map(b => {
+      const open = [...tune].reverse(), capo = st.capo || 0; if (open[0] < 28) { skipped.push(name); continue; } let ring = 0, all = 0; // a six-string bass is an octave down
+      const bars = st.bars.map((b, i) => {
         const at = new Map(); for (const v of b.voices) for (const e of v.beats) {
           if (e.graceType || e.isRest) continue; const list = e.notes.filter(n => !n.isTieDestination && n.string >= 1 && n.string <= 6); if (!list.length) continue;
           const k = r4(e.playbackStart / 960), old = at.get(k) || []; for (const n of list) { all++; if (n.isLetRing) ring++; if (!old.some(o => o[0] === n.string - 1)) old.push([n.string - 1, n.isDead ? 0 : Math.max(0, Math.round(n.fret)), marksOf(n)]); } at.set(k, old);
-        } return pack([...at].sort((a, b) => a[0] - b[0]));
+        } return pack(swing([...at].sort((a, b) => a[0] - b[0]), sc.masterBars[i]?.tripletFeel));
       });
       if (!all) { skipped.push(name); continue; } const len = bars.join('').length; if (size + len > MAX) { skipped.push(name); continue; } size += len; tracks.push({ name, open, capo, bars, ...(ring > all * .5 ? { ring: true } : {}) });
     }
@@ -48,13 +54,20 @@ window.Tabs = (() => {
   function tuningOf(text, names) {
     const near = (pc, ref) => { let d = ((pc - ref) % 12 + 12) % 12; if (d > 6) d -= 12; return ref + d; }; let m = /tun(?:ing|ed)?\s*(?:is|to|:|=|-)?\s*((?:[A-Ga-g][#b]?[\s\-,]*){6})(?![a-z])/i.exec(text);
     if (m) { const a = m[1].match(/[A-Ga-g][#b]?/g); if (a?.length === 6) return a.map((n, i) => near(pcOf(n[0].toUpperCase() + n.slice(1)), OPEN[i])); }
-    if (/(half|1\/2)[\s-]*step[\s-]*down/i.test(text)) return OPEN.map(v => v - 1); if (/(whole|full)[\s-]*step[\s-]*down/i.test(text)) return OPEN.map(v => v - 2); if (/drop(ped)?[\s-]*d\b/i.test(text)) return [38, ...OPEN.slice(1)];
+    const HALF = '(?:half|1\\/2)(?:[\\s-]+an?)?', WHOLE = '(?:whole|full|one|1)', says = w => new RegExp(`\\b${w}[\\s-]*steps?[\\s-]*(?:down|lower|flat)|\\b(?:down|lower)\\s+(?:by\\s+)?(?:(?:an?|one)\\s+)?${w}[\\s-]*steps?`, 'i').test(text);
+    const std = /\b([B-E][#b]?)\s+standard\b/.exec(text), drop = /\b[Dd]rop(?:ped)?[\s-]*(?:([A-C][#b]?)(?![A-Za-z0-9#])|[Dd]\b)/.exec(text);
+    let down = says('(?:one|1)(?:\\s+and\\s+a\\s+half|\\s+1\\/2)') ? 3 : says(HALF) || /\bE\s?(?:b|flat)\s+(?:standard\s+)?tuning\b|\btuning\s*[:=]?\s*E\s?(?:b|flat)\b/i.test(text) ? 1 : says(WHOLE) ? 2 : std ? OPEN[0] - near(pcOf(std[1]), OPEN[0]) : 0;
+    if (drop?.[1]) down = OPEN[0] - 2 - near(pcOf(drop[1]), 36); if (down || drop) return OPEN.map((v, i) => v - down - (drop && !i ? 2 : 0));
     if (names.every(n => n)) { const o = names.map((n, i) => near(pcOf(n), OPEN[i])); if (o.every((v, i) => Math.abs(v - OPEN[i]) <= 4)) return o; } return [...OPEN];
   }
   function fromText(raw) {
     const text = String(raw).replace(/\r\n?/g, '\n').replace(/\[\/?(?:tab|ch)\]/gi, '').replace(/\u00a0/g, ' ').slice(0, 200000), lines = text.split('\n'), staves = []; let run = [], other = 0;
-    const close = () => { if (run.length % 6 === 0) for (let i = 0; i < run.length; i += 6) staves.push(run.slice(i, i + 6)); else other++; run = []; };
-    for (const l of [...lines, '']) if (isTab(l)) run.push(l); else if (run.length) close();
+    const plain = l => /^[\s\-–—=~*]+$/.test(l), bare = l => [l, l.replace(/^(.*[|\-–—])\s+\S.*$/, '$1'), l.replace(/^(.*\|)[^|]*$/, '$1')].find(isTab); // bare: without words after the last bar line
+    const close = () => { 
+      if (run.length % 6 && !run.every(plain)) for (let i = 0; i < run.length; i += 6) while (i < run.length && plain(run[i])) run.splice(i, 1); // a dashed divider touching a stave
+      if (run.length % 6 === 0) for (let i = 0; i < run.length; i += 6) staves.push(run.slice(i, i + 6)); else if (!run.every(plain)) other++; run = [];
+     };
+    for (const l of [...lines, '']) { const t = bare(l); if (t) run.push(t); else if (run.length) close(); }
     const by = /^\s*(.+?)\s+(?:(?:guitar|bass|pro|official|acoustic|solo)\s+)?(?:tabs?|chords)\s+by\s+(.+?)\s*$/im.exec(text), title = (by?.[1] || '').slice(0, 90), artist = (by?.[2] || '').replace(/\s*[@|].*$/, '').slice(0, 90), keep = text.trim().slice(0, 40000);
     if (!staves.length) {
       const ch = lines.filter(l => { const w = l.trim().split(/\s+/).filter(Boolean); return w.length && w.every(x => CHORD.test(x) || /^[|%\-x\d]+$/.test(x)) && w.some(x => CHORD.test(x)); }).length;
@@ -66,14 +79,14 @@ window.Tabs = (() => {
       for (let i = 0; i + 1 < cut.length; i++) { const a = cut[i] + 1, z = cut[i + 1]; if (z - a < 3 || body.filter(b => (b.slice(a, z).match(/-/g) || []).length >= 2).length < 4) continue; bars.push(pack(barOf(body.map(b => b.slice(a, z)), z - a))); }
     }
     if (!bars.some(b => b)) throw new Error('That tab has no fret numbers the app can read.');
-    return { title, artist, skipped: [], text: keep, tempo: !!tp, score: { src: 'text', est: true, meta: bars.map(() => [4, bpm, '']), tracks: [{ name: 'Guitar', open, capo: cp ? Math.min(12, +cp[1]) : 0, bars }] } };
+    return { title, artist, skipped: [], lost: other, text: keep, tempo: !!tp, score: { src: 'text', est: true, meta: bars.map(() => [4, bpm, '']), tracks: [{ name: 'Guitar', open, capo: cp ? Math.min(12, +cp[1]) : 0, bars }] } };
   }
   function barOf(rows, W) { // columns become sixteenths, or a finer grid when the bar is crowded
     const got = []; rows.forEach((row, i) => { const s = 5 - i; let prev = null; for (const m of row.matchAll(/\d+|[xX]/g)) {
       const c = m.index, before = row[c - 1] || '', dead = /x/i.test(m[0]); if (/[br]/.test(before) && prev || /[(<]/.test(before) && /[br]/.test(row[c - 2] || '')) continue; // the target of a bend, not a new note
-      const parts = !dead && +m[0] > 24 ? [...m[0]] : [m[0]]; parts.forEach((p, k) => { const f = dead ? 0 : +p, after = row[c + m[0].length] || ''; let mk = ''; if (prev) { if (before === 'h' || before === '^') mk = 'h'; else if (before === 'p') mk = 'p'; else if (before === '/' || before === 's') mk = '/'; else if (before === '\\') mk = '\\'; } if (dead) mk += 'x'; if (after === 'b') mk += 'b'; if (after === '~' || after === 'v') mk += 'v'; if (before === '<') mk += 'o'; got.push([c + k, [s, f, mk]]); prev = f; });
+      const parts = !dead && +m[0] > 24 ? [...m[0]] : [m[0]]; parts.forEach((p, k) => { const f = dead ? 0 : +p, after = row[c + m[0].length] || ''; let mk = ''; if (prev) { if (before === 'h' || before === '^') mk = 'h'; else if (before === 'p') mk = 'p'; else if (before === '/' || before === 's') mk = '/'; else if (before === '\\') mk = '\\'; } if (dead) mk += 'x'; if (after === 'b') mk += 'b'; if (after === '~' || after === 'v') mk += 'v'; if (before === '<') mk += 'o'; got.push([c + k, [s, f, mk], c + k + p.length - 1]); prev = f; });
     } });
-    got.sort((a, b) => a[0] - b[0]); const cols = []; for (const [c, n] of got) { const l = cols[cols.length - 1]; if (l && c - l[0] <= 1 && !l[1].some(o => o[0] === n[0])) l[1].push(n); else cols.push([c, [n]]); }
+    got.sort((a, b) => a[0] - b[0]); const cols = []; for (const [c, n, end] of got) { const l = cols[cols.length - 1]; if (l && c <= l[2] && !l[1].some(o => o[0] === n[0])) l[1].push(n); else cols.push([c, [n], end]); } // played together when they overlap, as a 9 under the second digit of a 10 does
     if (!cols.length) return []; const pad = W % 8 === 0 ? 0 : (W - 1) % 8 === 0 ? 1 : Math.min(1, cols[0][0]);
     for (const g of [4, 8, 16]) { const t = cols.map(([c]) => Math.round((c - pad) / (W - pad) * 4 * g) / g); if (t.every((v, i) => v >= 0 && v < 4 && (!i || v > t[i - 1]))) return cols.map(([, n], i) => [t[i], n]); }
     return cols.map(([, n], i) => [r4(i * 4 / cols.length), n]);
